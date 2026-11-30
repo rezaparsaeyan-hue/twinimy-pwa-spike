@@ -39,31 +39,61 @@ function checkOrigin() {
 /* ---------- 2. WSS echo ---------- */
 let socket = null;
 
-async function probeTls(host) {
-  const url = `https://${host}:8443/`;
+// Accepts "192.168.1.20", "192.168.1.20:8443", "wss://192.168.1.20:8443/" …
+// A stray port here used to produce wss://<ip>:8443:8443/ which fails instantly.
+function normalizeHost(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
+    .split("/")[0]
+    .split("?")[0]
+    .replace(/^\[|\]$/g, "")
+    .split(":")[0]
+    .trim();
+}
+
+async function fetchWithTimeout(url, options, ms) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 6000);
-  log("tls probe", url);
+  const timer = setTimeout(() => ctrl.abort(), ms);
   try {
-    const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
-    const text = (await res.text()).slice(0, 100).replace(/\s+/g, " ");
-    log("tls probe ok", res.status, JSON.stringify(text));
-    return { ok: true, status: res.status };
-  } catch (err) {
-    log("tls probe failed", err.name || "Error", err.message || "");
-    return { ok: false, name: err.name || "Error" };
+    return await fetch(url, { cache: "no-store", signal: ctrl.signal, ...options });
   } finally {
     clearTimeout(timer);
   }
 }
 
+async function probeTls(host) {
+  const url = `https://${host}:8443/`;
+  log("tls probe", url);
+  // (1) normal fetch: proves TLS + reachability + CORS
+  try {
+    const res = await fetchWithTimeout(url, {}, 6000);
+    const text = (await res.text()).slice(0, 100).replace(/\s+/g, " ");
+    log("tls probe ok", res.status, JSON.stringify(text));
+    return { ok: true, status: res.status, cors: true };
+  } catch (err) {
+    log("tls probe (cors fetch) failed", err.name || "Error", err.message || "");
+  }
+  // (2) opaque no-cors fetch: needs no CORS headers, still needs a valid cert
+  try {
+    await fetchWithTimeout(url, { mode: "no-cors" }, 6000);
+    log("tls probe ok (opaque — server sent no CORS headers)");
+    return { ok: true, cors: false };
+  } catch (err2) {
+    log("tls probe failed", err2.name || "Error", err2.message || "");
+    return { ok: false, name: err2.name || "Error" };
+  }
+}
+
 function connectWss() {
-  const host = $("wssHost").value.trim().replace(/^wss:\/\//, "").replace(/\/.*$/, "");
+  const host = normalizeHost($("wssHost").value);
   if (!host) return setStatus("s2", "err", "آدرس خالی");
+  $("wssHost").value = host;
   localStorage.setItem("wssHost", host);
   const url = `wss://${host}:8443/`;
   if (socket) { try { socket.close(); } catch (_) {} socket = null; }
   setStatus("s2", "warn", "در حال اتصال…");
+  $("wssHint").textContent = `تلاش روی ${url}`;
   log("wss connect", url);
 
   const t0 = performance.now();
@@ -114,9 +144,9 @@ function connectWss() {
         "گواهی معتبر است و به سرور رسیدیم، ولی WebSocket بسته شد. اشکال در لایهٔ WebSocket سرور است، نه در گواهی.";
       log("verdict: certificate trusted, server reachable over https → websocket layer");
     } else {
-      setStatus("s2", "err", "خطا — گواهی یا شبکه");
+      setStatus("s2", "err", "TLS برقرار نشد");
       $("wssHint").textContent =
-        "TLS برقرار نشد. اول http://<ip>:8080 را در Safari باز کن: اگر باز شد یعنی شبکه درست است و مشکل گواهی/Trust است.";
+        `به https://${host}:8443/ نرسیدیم. اول همان آدرس را در Safari باز کن: اگر باز شد ولی اینجا نشد، IP اشتباه یا شبکهٔ متفاوت است؛ اگر باز نشد، Trust گواهی را چک کن.`;
       log("verdict: cannot reach https://" + host + ":8443 → cert trust or network");
     }
   };
@@ -273,6 +303,15 @@ async function localNotification() {
     } catch (_) {
       $("subOut").select();
       log("copy via clipboard API failed — selected text instead");
+    }
+  });
+  $("btnCopyLog").addEventListener("click", async () => {
+    const text = $("log").textContent;
+    try {
+      await navigator.clipboard.writeText(text);
+      log("log copied");
+    } catch (_) {
+      log("log copy failed — select the log text manually");
     }
   });
 })();
