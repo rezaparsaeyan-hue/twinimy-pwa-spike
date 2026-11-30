@@ -38,6 +38,25 @@ function checkOrigin() {
 
 /* ---------- 2. WSS echo ---------- */
 let socket = null;
+
+async function probeTls(host) {
+  const url = `https://${host}:8443/`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  log("tls probe", url);
+  try {
+    const res = await fetch(url, { cache: "no-store", signal: ctrl.signal });
+    const text = (await res.text()).slice(0, 100).replace(/\s+/g, " ");
+    log("tls probe ok", res.status, JSON.stringify(text));
+    return { ok: true, status: res.status };
+  } catch (err) {
+    log("tls probe failed", err.name || "Error", err.message || "");
+    return { ok: false, name: err.name || "Error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function connectWss() {
   const host = $("wssHost").value.trim().replace(/^wss:\/\//, "").replace(/\/.*$/, "");
   if (!host) return setStatus("s2", "err", "آدرس خالی");
@@ -48,10 +67,26 @@ function connectWss() {
   log("wss connect", url);
 
   const t0 = performance.now();
+  let settled = false;
   socket = new WebSocket(url);
   socket.binaryType = "arraybuffer";
 
+  // A silent hang is the usual symptom when TCP/TLS never completes.
+  const watchdog = setTimeout(async () => {
+    if (settled) return;
+    settled = true;
+    log("wss timeout after 8s — no open, no error");
+    setStatus("s2", "err", "بی‌پاسخ (۸ ثانیه)");
+    $("wssHint").textContent =
+      "سرور جواب نداد. اول مطمئن شو دکمهٔ Start در اپ اندروید روشن است و آیفون روی همان Wi‑Fi است.";
+    const tls = await probeTls(host);
+    if (tls.ok) log("tls reachable but websocket never opened");
+    try { socket.close(); } catch (_) {}
+  }, 8000);
+
   socket.onopen = () => {
+    settled = true;
+    clearTimeout(watchdog);
     setStatus("s2", "warn", "باز شد");
     log("wss open");
     socket.send(JSON.stringify({ type: "hello", from: "pwa", ua: navigator.userAgent }));
@@ -66,13 +101,34 @@ function connectWss() {
       setStatus("s2", "ok", `OK · ${Math.round(performance.now() - t0)}ms`);
     }
   };
-  socket.onerror = () => {
-    log("wss error (no detail exposed by WebKit)");
-    setStatus("s2", "err", "خطا — گواهی یا شبکه");
-    $("wssHint").textContent =
-      "اگر گواهی نصب نشده باشد همین‌جا شکست می‌خورد. پروفایل CA را نصب و در About → Certificate Trust Settings فعال کن.";
+  socket.onerror = async () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(watchdog);
+    log("wss error (no detail exposed by WebKit) — running TLS probe");
+    setStatus("s2", "warn", "بررسی TLS…");
+    const tls = await probeTls(host);
+    if (tls.ok) {
+      setStatus("s2", "err", "TLS سالم · WS رد شد");
+      $("wssHint").textContent =
+        "گواهی معتبر است و به سرور رسیدیم، ولی WebSocket بسته شد. اشکال در لایهٔ WebSocket سرور است، نه در گواهی.";
+      log("verdict: certificate trusted, server reachable over https → websocket layer");
+    } else {
+      setStatus("s2", "err", "خطا — گواهی یا شبکه");
+      $("wssHint").textContent =
+        "TLS برقرار نشد. اول http://<ip>:8080 را در Safari باز کن: اگر باز شد یعنی شبکه درست است و مشکل گواهی/Trust است.";
+      log("verdict: cannot reach https://" + host + ":8443 → cert trust or network");
+    }
   };
-  socket.onclose = (e) => log("wss close", e.code, e.reason || "");
+  socket.onclose = (e) => {
+    log("wss close", e.code, e.reason || "");
+    if (!settled) {
+      settled = true;
+      clearTimeout(watchdog);
+      log("wss closed before open — probing tls");
+      probeTls(host);
+    }
+  };
 }
 
 /* ---------- 3. Microphone ---------- */
