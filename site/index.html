@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Twinimy Spike">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1220">
+<title>Twinimy PWA Spike</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+  :root { color-scheme: dark; --bg:#0b1220; --card:#141c2e; --line:#243149; --fg:#e8eefc; --muted:#93a2c0; --ok:#2ecc71; --err:#ff5d5d; --warn:#f5c451; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.6 -apple-system, "SF Pro Text", system-ui, sans-serif; padding:16px 14px 40px; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .head { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .head h2 { font-size:15px; margin:0; flex:1; }
+  .num { width:22px; height:22px; border-radius:50%; background:#1d2a44; color:#9fb6e4; font-size:12px; display:grid; place-items:center; }
+  .pill { font-size:11px; padding:3px 9px; border-radius:999px; background:#1d2a44; color:var(--muted); white-space:nowrap; }
+  .pill.ok { background:rgba(46,204,113,.16); color:var(--ok); }
+  .pill.err { background:rgba(255,93,93,.16); color:var(--err); }
+  .pill.warn { background:rgba(245,196,81,.16); color:var(--warn); }
+  .row { display:flex; gap:8px; margin-top:10px; }
+  input[type=text] { flex:1; min-width:0; background:#0d1526; color:var(--fg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; font:inherit; direction:ltr; text-align:left; }
+  button { background:#2b5cff; color:#fff; border:0; border-radius:10px; padding:10px 14px; font:inherit; font-weight:600; }
+  button.ghost { background:#1d2a44; color:#cfdcf5; }
+  button:active { opacity:.8; }
+  .bar { height:8px; background:#0d1526; border-radius:99px; overflow:hidden; margin-top:10px; }
+  .bar > i { display:block; height:100%; width:0%; background:linear-gradient(90deg,#2b5cff,#2ecc71); transition:width .08s linear; }
+  textarea { width:100%; height:120px; background:#0d1526; color:#b9c8e4; border:1px solid var(--line); border-radius:10px; padding:10px; font:12px/1.5 ui-monospace, Menlo, monospace; direction:ltr; text-align:left; margin-top:10px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:8px; }
+  #log { background:#080d18; border:1px solid var(--line); border-radius:12px; padding:10px; height:170px; overflow:auto; font:11px/1.5 ui-monospace, Menlo, monospace; color:#8fa8d0; direction:ltr; text-align:left; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+  <h1>Twinimy — PWA Spike</h1>
+  <div class="sub">چهار چیز را روی آیفون واقعی تست می‌کند: HTTPS، WSS با گواهی self-signed، میکروفن، و Web Push در حالت قفل.</div>
+
+  <section class="card">
+    <div class="head"><span class="num">۱</span><h2>سرو شدن روی HTTPS</h2><span class="pill" id="s1">…</span></div>
+    <div class="hint" id="originInfo">—</div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">۲</span><h2>اتصال WSS به گوشی اندروید</h2><span class="pill" id="s2">…</span></div>
+    <div class="row">
+      <input type="text" id="wssHost" inputmode="decimal" placeholder="192.168.1.20" autocomplete="off">
+      <button id="btnWss">اتصال</button>
+    </div>
+    <div class="hint" id="wssHint">آدرس IP گوشی اندروید (از صفحهٔ اپ). پورت 8443.</div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">۳</span><h2>میکروفن در PWA</h2><span class="pill" id="s3">…</span></div>
+    <div class="row"><button id="btnMic">شروع تست ۳ ثانیه‌ای</button></div>
+    <div class="bar"><i id="micBar"></i></div>
+    <div class="hint" id="micHint">سطح صدا باید با حرف زدن بالا برود.</div>
+  </section>
+
+  <section class="card">
+    <div class="head"><span class="num">۴</span><h2>Web Push (نوتیفیکیشن در حالت قفل)</h2><span class="pill" id="s4">…</span></div>
+    <div class="row">
+      <button id="btnPush">فعال‌سازی</button>
+      <button id="btnLocal" class="ghost">نوتیفیکیشن آزمایشی</button>
+    </div>
+    <textarea id="subOut" readonly placeholder="اشتراک پوش اینجا ظاهر می‌شود؛ با «کپی» بردار و برای من بفرست."></textarea>
+    <div class="row"><button id="btnCopy" class="ghost">کپی اشتراک</button></div>
+    <div class="hint" id="pushHint">فقط وقتی اپ به Home Screen اضافه شده باشد کار می‌کند.</div>
+  </section>
+
+  <pre id="log"></pre>
+
+  <script src="./app.js"></script>
+</body>
+</html>
